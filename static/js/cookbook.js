@@ -673,6 +673,27 @@ export function _persistEnvState() {
   _saveTasks(_loadTasks());
 }
 
+async function _saveHfTokenToServer(token) {
+  const state = {
+    tasks: _loadTasks(),
+    presets: _loadPresets(),
+    env: { ..._envState, hfToken: token },
+    serveState: null,
+  };
+  try { state.serveState = JSON.parse(localStorage.getItem(SERVE_STATE_KEY)); } catch {}
+  const res = await fetch('/api/cookbook/state', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(state),
+  });
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+}
+
 // ── Dependencies ──
 
 // Category colors removed — using theme CSS classes instead
@@ -1659,30 +1680,37 @@ function _wireTabEvents(body) {
   if (hfInput) {
     hfInput.addEventListener('change', async () => {
       const val = hfInput.value.trim();
+      if (!val) return;
+      const previous = _envState.hfToken || '';
       _envState.hfToken = val;
-      try { await _persistEnvState(); } catch {}
-      if (val) {
-        _envState.hfTokenConfigured = true;
-        const masked = val.length > 6 ? val.slice(0, 3) + '…' + val.slice(-3) : '••••';
-        _envState.hfTokenMasked = masked;
-        hfInput.placeholder = `Stored (${masked}) - enter a new token to replace`;
-        hfInput.value = '';
-        let check = hfInput.parentNode.querySelector('.hwfit-hf-check');
-        if (!check) {
-          check = document.createElement('span');
-          check.className = 'hwfit-hf-check';
-          check.title = 'Token stored';
-          check.textContent = '✓';
-          check.style.cssText = 'font-weight:800;color:var(--green,#50fa7b);font-size:15px;line-height:1;flex-shrink:0;position:relative;top:2px;';
-          hfInput.parentNode.insertBefore(check, hfInput);
-        }
-        const flash = document.createElement('span');
-        flash.textContent = 'Saved';
-        flash.style.cssText = 'margin-left:8px;font-size:11px;color:var(--green,#50fa7b);opacity:0;transition:opacity 0.18s;flex-shrink:0;position:relative;top:1px;';
-        hfInput.parentNode.appendChild(flash);
-        requestAnimationFrame(() => { flash.style.opacity = '1'; });
-        setTimeout(() => { flash.style.opacity = '0'; setTimeout(() => flash.remove(), 220); }, 1400);
+      try {
+        await _saveHfTokenToServer(val);
+      } catch (e) {
+        _envState.hfToken = previous;
+        uiModule.showToast('Failed to save HF token: ' + (e?.message || 'unknown error'), 9000);
+        return;
       }
+      try { _persistEnvState(); } catch {}
+      _envState.hfTokenConfigured = true;
+      const masked = val.length > 6 ? val.slice(0, 3) + '…' + val.slice(-3) : '••••';
+      _envState.hfTokenMasked = masked;
+      hfInput.placeholder = `Stored (${masked}) - enter a new token to replace`;
+      hfInput.value = '';
+      let check = hfInput.parentNode.querySelector('.hwfit-hf-check');
+      if (!check) {
+        check = document.createElement('span');
+        check.className = 'hwfit-hf-check';
+        check.title = 'Token stored';
+        check.textContent = '✓';
+        check.style.cssText = 'font-weight:800;color:var(--green,#50fa7b);font-size:15px;line-height:1;flex-shrink:0;position:relative;top:2px;';
+        hfInput.parentNode.insertBefore(check, hfInput);
+      }
+      const flash = document.createElement('span');
+      flash.textContent = 'Saved';
+      flash.style.cssText = 'margin-left:8px;font-size:11px;color:var(--green,#50fa7b);opacity:0;transition:opacity 0.18s;flex-shrink:0;position:relative;top:1px;';
+      hfInput.parentNode.appendChild(flash);
+      requestAnimationFrame(() => { flash.style.opacity = '1'; });
+      setTimeout(() => { flash.style.opacity = '0'; setTimeout(() => flash.remove(), 220); }, 1400);
     });
   }
 }
