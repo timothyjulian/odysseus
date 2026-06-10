@@ -242,6 +242,20 @@ def setup_cookbook_routes() -> APIRouter:
         except Exception:
             return ""
 
+    def _load_configured_hf_token() -> str:
+        """Return the Cookbook token from saved state or process env.
+
+        The UI stores tokens in cookbook_state.json, but Docker/native launches
+        can also provide HF_TOKEN/HUGGING_FACE_HUB_TOKEN. Export whichever one
+        is configured into the tmux runner so existing tmux environments do not
+        decide authentication implicitly.
+        """
+        return (
+            _load_stored_hf_token()
+            or os.environ.get("HF_TOKEN", "").strip()
+            or os.environ.get("HUGGING_FACE_HUB_TOKEN", "").strip()
+        )
+
     def _cookbook_ssh_dir() -> Path:
         # The Docker image keeps cookbook keys under /app/.ssh; that path only
         # exists inside the container. On Windows (and any non-container host)
@@ -410,7 +424,7 @@ def setup_cookbook_routes() -> APIRouter:
         _validate_remote_host(req.remote_host)
         req.ssh_port = _validate_ssh_port(req.ssh_port)
         req.local_dir = _validate_local_dir(req.local_dir)
-        req.hf_token = "" if is_ollama_download else (req.hf_token or _load_stored_hf_token())
+        req.hf_token = "" if is_ollama_download else (req.hf_token or _load_configured_hf_token())
         _validate_token(req.hf_token)
         TMUX_LOG_DIR.mkdir(parents=True, exist_ok=True)
         session_id = f"cookbook-{uuid.uuid4().hex[:8]}"
@@ -1200,7 +1214,7 @@ def setup_cookbook_routes() -> APIRouter:
         _validate_remote_host(req.remote_host)
         req.ssh_port = _validate_ssh_port(req.ssh_port)
         req.gpus = _validate_gpus(req.gpus)
-        req.hf_token = req.hf_token or _load_stored_hf_token()
+        req.hf_token = req.hf_token or _load_configured_hf_token()
         _validate_token(req.hf_token)
         # Normalize away backslash-newline continuations (multi-line pasted
         # serve commands) so the cleaned single-line command is what gets
